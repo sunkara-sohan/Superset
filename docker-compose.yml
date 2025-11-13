@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: superset_cache
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+
+  db:
+    image: postgres:15-alpine
+    container_name: superset_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: superset
+      POSTGRES_USER: superset
+      POSTGRES_PASSWORD: superset
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_home:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U superset"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # networks:
+    #   - superset
+
+  superset:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: superset
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    environment:
+
+      JWT_SECRET_KEY: 'THIS_IS_MY_NEW_KEY_FOR_FUTURE' 
+      
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_CELERY_DB: 0
+      SECRET_KEY: 'testkey'
+      DATABASE_DIALECT: postgresql
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      DATABASE_DB: superset
+      DATABASE_USER: superset
+      DATABASE_PASSWORD: superset
+      UV_CACHE_DIR: /tmp/.uv-cache
+    depends_on:
+      redis:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    command: >
+      sh -c "
+      superset db upgrade &&
+      superset fab create-admin --username admin --firstname Admin --lastname User --email admin@superset.local --password admin &&
+      superset init &&
+      /usr/bin/run-server.sh
+      "
+    volumes:
+      - superset_home:/app/superset_home
+
+
+volumes:
+  redis:
+    driver: local
+  db_home:
+    driver: local
+  superset_home:
+    driver: local
